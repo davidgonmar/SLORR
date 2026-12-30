@@ -1,0 +1,107 @@
+run_name: llama-560M
+seed: 6198
+dry_run: false
+
+wandb:
+  name: ${run_name}
+  project: slorr-olmo-560m
+
+model:
+  d_model: 1280
+  n_heads: 20
+  n_layers: 24
+  mlp_hidden_size: 6912 # SwiGLU halves this, so effective width = 3456 = 2.70x d_model
+  weight_tying: false
+  alibi: false
+  rope: true
+  rope_theta: 10000
+  llama_use_sdpa: true
+  attention_dropout: 0.0
+  attention_layer_norm: false
+  clip_qkv: null
+  include_bias: false
+  block_type: llama
+  layer_norm_type: rms
+  layer_norm_with_affine: true
+  layer_norm_eps: 1e-6
+  bias_for_layer_norm: false
+  attention_layer_norm_with_affine: false
+  activation_type: swiglu
+  residual_dropout: 0.0
+  embedding_dropout: 0.0
+  max_sequence_length: 1024
+  vocab_size: 32100
+  embedding_size: 32128
+  eos_token_id: 1
+  pad_token_id: 0
+  init_device: cuda
+  init_fn: normal
+  init_std: 0.02
+  init_cutoff_factor: 3
+
+ddp:
+  grad_sync_mode: batch
+  find_unused_params: false
+
+compile: null
+
+optimizer:
+  name: adamw
+  learning_rate: 1e-3
+  weight_decay: 0.1
+  eps: 1e-8
+  decay_norm_and_bias: true
+  decay_embeddings: true
+  betas:
+    - 0.9
+    - 0.95
+
+scheduler:
+  name: cosine_with_warmup
+  t_warmup: 2140
+  t_max: 21400
+  alpha_f: 0.1
+  warmup_min_lr: 0
+
+tokenizer:
+  identifier: t5-base
+  truncate_direction: right
+
+save_folder: workspace/${run_name}
+remote_save_folder: null
+save_overwrite: true
+save_interval_unsharded: 500000000 # no saving
+save_num_unsharded_checkpoints_to_keep: 1
+load_path: null
+
+max_duration: 1ep
+stop_at: 21400
+global_train_batch_size: 512
+device_train_microbatch_size: 12
+
+precision: amp_bf16
+distributed_strategy: ddp
+max_grad_norm: 1.0
+max_grad_norm_ratio: null
+
+eval_interval: 1000
+eval_subset_num_batches: -1
+device_eval_batch_size: ${device_train_microbatch_size}
+evaluators:
+  - label: fineweb-edu-val
+    data:
+      num_workers: 16
+      drop_last: true
+      datasets:
+        fineweb-edu-val:
+          - ${oc.env:FINEWEB_ROOT}/val_tokenized/part-00000.npy
+
+data:
+  pad_direction: right
+  num_workers: 16
+  drop_last: true
+  pin_memory: true
+  prefetch_factor: 8
+  persistent_workers: true
+  timeout: 0
+  paths: []

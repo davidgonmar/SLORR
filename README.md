@@ -1,45 +1,45 @@
-# SLORR
+<div align="center">
 
-This repository contains code for **SLORR: Simple and Efficient In-Training Low-Rank Regularization** by David González-Martínez and Shiwei Liu.
+# SLORR: Simple and Efficient In-Training Low-Rank Regularization
 
-Paper: https://arxiv.org/abs/2607.08754
+**David González-Martínez** &nbsp;&middot;&nbsp; **Shiwei Liu**
 
-## Overview
+Max Planck Institute for Intelligent Systems &nbsp;&middot;&nbsp; ELLIS Institute Tübingen &nbsp;&middot;&nbsp; Tübingen AI Center
 
-SLORR is a stateless, architecture-preserving framework for in-training low-rank regularization. This initial release includes:
+[![arXiv](https://img.shields.io/badge/arXiv-2607.08754-b31b1b.svg)](https://arxiv.org/abs/2607.08754)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-- `SLORR-Hoyer`: the Hoyer-style regularizer.
-- `SLORR-Nuc`: the nuclear-norm regularizer.
-- A decoupled AdamW optimizer for `SLORR-Hoyer`.
-- A DDP-oriented helper implementation for LLM-style training loops.
-- A basic ImageNet example script using `timm`.
+</div>
 
-Exact reproduction scripts for the paper will be released in the near future.
+---
 
-## Files
+**SLORR** is an SVD-free, stateless, architecture-preserving framework for direct spectral low-rank regularization during training. Using a GPU-friendly Polar Express approximation of the polar factor $UV^\top$, SLORR computes nuclear norm (`SLORR-Nuc`) and Hoyer spectral sparsity (`SLORR-Hoyer`) values and gradients without any SVDs, cached spectral state or architecture changes -- scaling from ImageNet ResNets and ViTs up to 1.5B-parameter LLM pretraining and continued training.
 
-- `slorr/polar_express.py`: Polar Express approximation used by the regularizers.
-- `slorr/regularizers.py`: `SLORR-Hoyer`, `SLORR-Nuc`, decoupled AdamW, and DDP helper functions.
-- `examples/basic_example.py`: ImageNet training example.
+This repo has the code to reproduce every experiment in the paper, as well as simple standalone code:
 
-## Basic Usage
+| Folder | Description | Guide |
+| :--- | :--- | :--- |
+| [`standalone/`](standalone/) | Self-contained PyTorch implementations: `SLORRHoyer` / `SLORRNuc` (`torch.autograd.Function`), a memory-efficient implementation, `AdamSLORRHoyerDecoupled`, and DDP layer sharding. | [standalone/README.md](standalone/README.md) |
+| [`vision/`](vision/) | ImageNet-1K experiments. | [vision/README.md](vision/README.md) |
+| [`llm/`](llm/) | OLMo-based (DDP) LLM experiments. | [llm/README.md](llm/README.md) |
+
+## Quick Start
+
+Add `standalone/` to `PYTHONPATH` (no extra dependencies beyond PyTorch):
 
 ```python
-import torch
 import torch.nn.functional as F
-
 from slorr import slorr_hoyer_loss
 
 optimizer.zero_grad(set_to_none=True)
-
 logits = model(x)
 loss = F.cross_entropy(logits, y)
 
-# adds grads to the layers inside
-regloss = slorr_hoyer_loss(
+# Accumulates SLORR-Hoyer gradients directly into param.grad (memory-efficient)
+reg_loss = slorr_hoyer_loss(
     model,
     layer_names=reg_layers,
-    reg_lambda=1e-1,
+    reg_lambda=1e-3,
     steps=6,
 )
 
@@ -47,35 +47,24 @@ loss.backward()
 optimizer.step()
 ```
 
-Use `slorr_nuc_loss` for `SLORR-Nuc`.
-
-## Decoupled AdamW
+Or use the `torch.autograd.Function` interface directly:
 
 ```python
-from slorr import AdamSLORRHoyerDecoupled
+from slorr import SLORRHoyer, SLORRNuc
 
-optimizer = AdamSLORRHoyerDecoupled(
-    model.parameters(),
-    model=model,
-    layer_names=reg_layers,
-    lr=1e-2,
-    weight_decay=1e-4,
-    slorr_lambda=1e-1,
-    steps=6,
-)
+reg = sum(SLORRHoyer.apply(m.weight, 1e-12, 6) for m in reg_modules)
+(task_loss + reg_lambda * reg).backward()
 ```
 
-## ImageNet Example
+See [standalone/README.md](standalone/README.md) for `SLORR-Nuc`, decoupled `AdamSLORRHoyerDecoupled` (`SLORR-Hoyer-D`), and DDP layer sharding (`slorr_ddp_reg_loss`).
 
-The example expects an ImageNet-style directory with `train/` and `val/` subdirectories.
+## Experiments
 
-```bash
-python examples/basic_example.py --data /path/to/imagenet --method slorr_hoyer
-python examples/basic_example.py --data /path/to/imagenet --method slorr_nuc
-python examples/basic_example.py --data /path/to/imagenet --method slorr_hoyer_decoupled
-```
+See the [`llm/`](llm/) and [`vision/`](vision/) folders to reproduce our experiments. Aside from the respective implementations, we provide scripts to run each experiment (usually training / compression / eval as well as secondary ones such as benchmark scripts), as well as launchers that specify the hyperparameters we used. We also have a `repro.sh` for each folder that includes every sweep in the paper. Note that the launchers were translated from our internal cluster setup (e.g., in practice, speed benchmarks were run in different nodes for each repetition, but in our release they are shown as a loop of executions).
 
 ## Citation
+
+If you find this code or paper useful, please cite:
 
 ```bibtex
 @misc{gonzalezmartinez2026slorr,
@@ -91,4 +80,4 @@ python examples/basic_example.py --data /path/to/imagenet --method slorr_hoyer_d
 
 ## License
 
-This code is released under the MIT License. See `LICENSE`.
+Original SLORR code is released under the [MIT License](LICENSE). Adapted third-party components in `vision/` and `llm/` retain their respective licenses -- see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

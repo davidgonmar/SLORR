@@ -4,6 +4,45 @@ from torch.optim import Optimizer
 from .polar_express import polar_express
 
 
+class SLORRHoyer(torch.autograd.Function):
+    """Autograd implementation of SLORR-Hoyer."""
+
+    @staticmethod
+    def forward(ctx, W: torch.Tensor, eps: float = 1e-12, steps: int = 6):
+        matrix = _as_matrix(W)
+        f = torch.linalg.norm(matrix, ord="fro") + eps
+        UV = polar_express(matrix, steps=steps)
+        n = torch.sum(matrix * UV)
+        r = n / f
+        ctx.save_for_backward(matrix, UV, f, r)
+        ctx.orig_shape = W.shape
+        return r**2
+
+    @staticmethod
+    def backward(ctx, grad):
+        matrix, UV, f, r = ctx.saved_tensors
+        G = (UV / f) - (r / (f**2)) * matrix
+        return (grad * 2 * r * G).reshape(ctx.orig_shape), None, None
+
+
+class SLORRNuc(torch.autograd.Function):
+    """Autograd implementation of SLORR-Nuc."""
+
+    @staticmethod
+    def forward(ctx, W: torch.Tensor, steps: int = 6):
+        matrix = _as_matrix(W)
+        UV = polar_express(matrix, steps=steps)
+        n = torch.sum(matrix * UV)
+        ctx.save_for_backward(UV.clone())
+        ctx.orig_shape = W.shape
+        return n
+
+    @staticmethod
+    def backward(ctx, grad):
+        (UV,) = ctx.saved_tensors
+        return (grad * UV).reshape(ctx.orig_shape), None
+
+
 def _as_matrix(weight: torch.Tensor) -> torch.Tensor:
     if weight.ndim == 4:
         return weight.reshape(weight.shape[0], -1)

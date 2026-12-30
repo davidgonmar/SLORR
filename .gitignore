@@ -4,3 +4,12 @@ __pycache__/
 build/
 dist/
 *.egg-info/
+outputs/
+results/
+wandb/
+workspace/
+merges/
+*.pt
+*.pth
+*.bin
+*.safetensors
